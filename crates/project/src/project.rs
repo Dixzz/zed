@@ -318,6 +318,7 @@ pub enum Event {
     SnippetEdit(BufferId, Vec<(lsp::Range, Snippet)>),
     ExpandedAllForEntry(WorktreeId, ProjectEntryId),
     AgentLocationChanged,
+    PublishClosingLabels(url::Url, Vec<lsp_store::dart_ext::LabelRange>),
 }
 
 pub struct AgentLocationChanged;
@@ -2811,6 +2812,9 @@ impl Project {
         cx: &mut Context<Self>,
     ) {
         match event {
+            LspStoreEvent::PublishClosingLabels { uri, labels } => {
+                cx.emit(Event::PublishClosingLabels(uri.clone(), labels.clone()))
+            }
             LspStoreEvent::DiagnosticsUpdated {
                 language_server_id,
                 path,

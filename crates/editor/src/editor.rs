@@ -278,6 +278,7 @@ pub enum InlayId {
     DebuggerValue(usize),
     // LSP
     Hint(usize),
+    Label(usize),
     Color(usize),
 }
 
@@ -288,6 +289,7 @@ impl InlayId {
             Self::DebuggerValue(id) => *id,
             Self::Hint(id) => *id,
             Self::Color(id) => *id,
+            Self::Label(id) => *id,
         }
     }
 }
@@ -1724,6 +1726,7 @@ impl Editor {
         } else {
             DiagnosticSeverity::Off
         };
+
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let editor = cx.entity().downgrade();
@@ -1791,6 +1794,38 @@ impl Editor {
                     |editor, _, event, window, cx| match event {
                         project::Event::RefreshCodeLens => {
                             // we always query lens with actions, without storing them, always refreshing them
+                        }
+                        project::Event::PublishClosingLabels(uri, labels) => {
+                            // let pp = project.downgrade();
+                            // project.publish_closing_labels(uri, labels, window, cx);
+                            editor.abcd(cx, uri, labels);
+                            editor.buffer.update(cx, |buffer, cx| {
+                                for (_, label) in labels.iter().enumerate() {
+                                    // let snapshot = buffer.read(cx).snapshot();
+                                    // pp.update(cx, |project, cx| {
+
+                                    // });
+                                    // lsp_store.update(cx, |this, cx| {
+                                    //     let buffer = uri
+                                    //         .to_file_path()
+                                    //         .map(|file_path| this.get_buffer(&file_path, cx))
+                                    //         .ok()
+                                    //         .flatten();
+                                    //     if let Some(buffer) = buffer {
+
+                                    //     let snapshot = buffer.text_snapshot();
+
+                                    //     let editor_range = language::range_from_lsp(label.range)
+                                    //         .to_offset(&snapshot);
+                                    //     }
+                                    // });
+                                }
+                            });
+                            // editor
+                            //     .display_map
+                            //     .update(cx, |display_map, cx| {
+                            //         display_map.publish_closing_labels(*a, *b, cx);
+                            //     });
                         }
                         project::Event::RefreshInlayHints => {
                             editor
@@ -2683,7 +2718,7 @@ impl Editor {
         let Some(project) = self.project.as_ref() else {
             return;
         };
-        project.update(cx, |project, cx| {
+        project.update(cx, |project, cx: &mut Context<'_, Project>| {
             for buffer in buffers {
                 self.registered_buffers
                     .entry(buffer.read(cx).remote_id())
@@ -7523,7 +7558,7 @@ impl Editor {
                         let inlay = Inlay::inline_completion(
                             post_inc(&mut self.next_inlay_id),
                             range.start,
-                            new_text.as_str(),
+                            "debug ".to_string() + new_text.as_str(),
                         );
                         inlay_ids.push(inlay.id);
                         inlays.push(inlay);
@@ -16252,6 +16287,38 @@ impl Editor {
         });
     }
 
+    fn abcd(
+        &mut self,
+        cx: &mut Context<Self>,
+        uri: &url::Url,
+        labels: &Vec<project::lsp_store::dart_ext::LabelRange>,
+    ) -> Option<()> {
+        let project: WeakEntity<Project> = self.project.as_ref()?.downgrade();
+        // let buffer = self.buffer.read(cx);
+        project.update(cx, |project, cx| {
+            project.lsp_store().update(cx, |this, cx| {
+                // lsp_store.pull_diagnostics_for_buffer(buffer, cx)
+
+                let buffer = uri
+                    .to_file_path()
+                    .map(|file_path| this.get_buffer(&file_path, cx))
+                    .ok()
+                    .flatten();
+                if let Some(buffer) = buffer {
+                    let snapshot = buffer.snapshot();
+
+                    for label in labels {
+                        let lsp_range = language::range_from_lsp(label.range).to_offset(&snapshot);
+                        let multi_buffer = self.buffer().read(cx);
+                        // fix excerpt fetch
+                        multi_buffer.excerpt_containing(lsp_range.start..lsp_range.end);
+                    }
+                }
+            })
+        });
+        Some(())
+    }
+
     fn pull_diagnostics(
         &mut self,
         buffer_id: Option<BufferId>,
@@ -16267,7 +16334,7 @@ impl Editor {
         if !pull_diagnostics_settings.enabled {
             return None;
         }
-        let project = self.project.as_ref()?.downgrade();
+        let project: WeakEntity<Project> = self.project.as_ref()?.downgrade();
         let debounce = Duration::from_millis(pull_diagnostics_settings.debounce_ms);
         let mut buffers = self.buffer.read(cx).all_buffers();
         if let Some(buffer_id) = buffer_id {

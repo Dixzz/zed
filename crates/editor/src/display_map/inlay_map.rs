@@ -44,6 +44,16 @@ pub struct Inlay {
 }
 
 impl Inlay {
+
+    pub fn label<T: Into<Rope>>(id: usize, position: Anchor, text: T) -> Self {
+        Self {
+            id: InlayId::Label(id),
+            position,
+            text: text.into(),
+            color: None,
+        }
+    }
+
     pub fn hint(id: usize, position: Anchor, hint: &project::InlayHint) -> Self {
         let mut text = hint.text();
         if hint.padding_right && !text.ends_with(' ') {
@@ -323,6 +333,7 @@ impl<'a> Iterator for InlayChunks<'a> {
                             }
                         })
                     }
+                    InlayId::Label(_) => self.highlight_styles.inlay_hint,
                     InlayId::Hint(_) => self.highlight_styles.inlay_hint,
                     InlayId::DebuggerValue(_) => self.highlight_styles.inlay_hint,
                     InlayId::Color(_) => match inlay.color {
@@ -370,6 +381,12 @@ impl<'a> Iterator for InlayChunks<'a> {
 
                 self.output_offset.0 += chunk.len();
 
+                log::debug!(
+                    "InlayChunk: inlay_id={:?} chunk={:?} highlight_style={:?}",
+                    inlay.id,
+                    chunk,
+                    highlight_style
+                );
                 Chunk {
                     text: chunk,
                     highlight_style,

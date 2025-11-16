@@ -1,6 +1,7 @@
 pub mod clangd_ext;
 pub mod lsp_ext_command;
 pub mod rust_analyzer_ext;
+pub mod dart_ext;
 
 use crate::{
     CodeAction, ColorPresentation, Completion, CompletionResponse, CompletionSource,
@@ -1025,6 +1026,7 @@ impl LocalLspStore {
             .detach();
 
         rust_analyzer_ext::register_notifications(this.clone(), language_server);
+        dart_ext::register_notifications(this.clone(), language_server, adapter.clone());
         clangd_ext::register_notifications(this, language_server, adapter);
     }
 
@@ -3533,6 +3535,10 @@ pub enum LspStoreEvent {
         buffer_id: BufferId,
         edits: Vec<(lsp::Range, Snippet)>,
         most_recent_edit: clock::Lamport,
+    },
+    PublishClosingLabels {
+        uri: url::Url,
+        labels: Vec<dart_ext::LabelRange>,
     },
 }
 
@@ -9449,7 +9455,7 @@ impl LspStore {
         cx.background_spawn(futures::future::join_all(tasks).map(|_| ()))
     }
 
-    fn get_buffer<'a>(&self, abs_path: &Path, cx: &'a App) -> Option<&'a Buffer> {
+    pub fn get_buffer<'a>(&self, abs_path: &Path, cx: &'a App) -> Option<&'a Buffer> {
         let (worktree, relative_path) =
             self.worktree_store.read(cx).find_worktree(&abs_path, cx)?;
 
