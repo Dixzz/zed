@@ -1796,36 +1796,7 @@ impl Editor {
                             // we always query lens with actions, without storing them, always refreshing them
                         }
                         project::Event::PublishClosingLabels(uri, labels) => {
-                            // let pp = project.downgrade();
-                            // project.publish_closing_labels(uri, labels, window, cx);
-                            editor.abcd(cx, uri, labels);
-                            editor.buffer.update(cx, |buffer, cx| {
-                                for (_, label) in labels.iter().enumerate() {
-                                    // let snapshot = buffer.read(cx).snapshot();
-                                    // pp.update(cx, |project, cx| {
-
-                                    // });
-                                    // lsp_store.update(cx, |this, cx| {
-                                    //     let buffer = uri
-                                    //         .to_file_path()
-                                    //         .map(|file_path| this.get_buffer(&file_path, cx))
-                                    //         .ok()
-                                    //         .flatten();
-                                    //     if let Some(buffer) = buffer {
-
-                                    //     let snapshot = buffer.text_snapshot();
-
-                                    //     let editor_range = language::range_from_lsp(label.range)
-                                    //         .to_offset(&snapshot);
-                                    //     }
-                                    // });
-                                }
-                            });
-                            // editor
-                            //     .display_map
-                            //     .update(cx, |display_map, cx| {
-                            //         display_map.publish_closing_labels(*a, *b, cx);
-                            //     });
+                            editor.publish_closing_labels(cx, window, uri, labels);
                         }
                         project::Event::RefreshInlayHints => {
                             editor
@@ -16287,35 +16258,68 @@ impl Editor {
         });
     }
 
-    fn abcd(
+    fn publish_closing_labels(
         &mut self,
-        cx: &mut Context<Self>,
+        e_cx: &mut Context<Self>,
+        window: &mut Window,
         uri: &url::Url,
         labels: &Vec<project::lsp_store::dart_ext::LabelRange>,
     ) -> Option<()> {
         let project: WeakEntity<Project> = self.project.as_ref()?.downgrade();
         // let buffer = self.buffer.read(cx);
-        project.update(cx, |project, cx| {
-            project.lsp_store().update(cx, |this, cx| {
-                // lsp_store.pull_diagnostics_for_buffer(buffer, cx)
+        let mut new_inlays: Vec<Inlay> = Vec::default();
+        project.update(e_cx, |_, cx| {
+            let multi_buffer = self.buffer().read(cx);
+            let multi_buffer_snapshot = multi_buffer.snapshot(cx);
 
-                let buffer = uri
-                    .to_file_path()
-                    .map(|file_path| this.get_buffer(&file_path, cx))
-                    .ok()
-                    .flatten();
-                if let Some(buffer) = buffer {
-                    let snapshot = buffer.snapshot();
+            for label in labels {
+                let point = language::point_from_lsp(label.range.start);
+                let point_offset = point.0.to_offset(&multi_buffer_snapshot);
+                // multi_buffer.text_anchor_for_position(point_offset, cx);
 
-                    for label in labels {
-                        let lsp_range = language::range_from_lsp(label.range).to_offset(&snapshot);
-                        let multi_buffer = self.buffer().read(cx);
-                        // fix excerpt fetch
-                        multi_buffer.excerpt_containing(lsp_range.start..lsp_range.end);
+                // let lsp_range = language::range_from_lsp(label.range).to_offset(&buffer_snapshot);
+                if let Some((buffer, buffer_point, excerpt_id)) =
+                    multi_buffer.point_to_buffer_point(point_offset, cx)
+                {
+                    let buffer_id = buffer.read(cx).remote_id();
+                    let position = multi_buffer.text_anchor_for_position(buffer_point, cx);
+
+                    if let Some((_, anchor)) = position {
+                        let inlay = Inlay::label(
+                            post_inc(&mut self.next_inlay_id),
+                            Anchor::in_buffer(excerpt_id, buffer_id, anchor),
+                            label.label.clone(),
+                        );
+                        new_inlays.push(inlay);
+
                     }
-                }
-            })
+                };
+                // multi_buffer_snapshot.excerpt_containing(lsp_range);
+            }
+
+            // project.lsp_store().update(cx, |this, cx| {
+            //     // lsp_store.pull_diagnostics_for_buffer(buffer, cx)
+
+            //     let buffer = uri
+            //         .to_file_path()
+            //         .map(|file_path| this.get_buffer(&file_path, cx))
+            //         .ok()
+            //         .flatten();
+            //     if let Some(buffer) = buffer {
+            //         let snapshot = buffer.snapshot();
+
+            //         for label in labels {
+            //             let lsp_range = language::range_from_lsp(label.range).to_offset(&snapshot);
+            //             let multi_buffer = self.buffer().read(cx).snapshot(cx);
+            //             // fix excerpt fetch
+            //             multi_buffer.excerpt_containing(lsp_range);
+            //         }
+            //     }
+            // })
         });
+        let mut inlay_ids = new_inlays.iter().map(|inlay| inlay.id).collect();
+        std::mem::swap(&mut self.inline_value_cache.inlays, &mut inlay_ids);
+        self.splice_inlays(&inlay_ids, new_inlays, e_cx);
         Some(())
     }
 
@@ -19195,7 +19199,7 @@ impl Editor {
             editor
                 .update(cx, |editor, cx| {
                     let snapshot = editor.buffer.read(cx).snapshot(cx);
-                    let mut new_inlays = Vec::default();
+                    let mut new_inlays: Vec<Inlay> = Vec::default();
 
                     for (excerpt_id, buffer_snapshot, _) in snapshot.excerpts() {
                         let buffer_id = buffer_snapshot.remote_id();
